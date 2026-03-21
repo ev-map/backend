@@ -85,6 +85,7 @@ INSTALLED_APPS = [
     "django.contrib.gis",
     "django.forms",
     "evmap_backend.chargers",
+    "evmap_backend.pricing",
     "evmap_backend.realtime",
     "evmap_backend.data_sources",
     "evmap_backend.data_sources.nobil",
