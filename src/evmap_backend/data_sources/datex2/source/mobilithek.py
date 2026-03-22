@@ -91,6 +91,7 @@ class Datex2MobilithekEcoMovementRealtimeDataSource(BaseMobilithekDatex2DataSour
 class Datex2MobilithekEnbwDataSource(BaseMobilithekDatex2DataSource):
     id = "mobilithek_enbw"
     subscription_id = os.environ.get("MOBILITHEK_ENBW_STATIC_SUBSCRIPTION_ID")
+    supported_data_types = [DataType.STATIC, DataType.PRICING]
     parser = Datex2JsonParser()
     license_attribution = "EnBW AG, CC-BY 4.0"
     # https://mobilithek.info/offers/907574882292453376
