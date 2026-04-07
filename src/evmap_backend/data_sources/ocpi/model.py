@@ -18,6 +18,7 @@ from evmap_backend.data_sources.sync import (
     RealtimeStatusItem,
 )
 from evmap_backend.helpers.database import none_to_blank
+from evmap_backend.pricing.models import Tariff
 from evmap_backend.realtime.models import CurrentStatus
 
 # OCPI spec: https://evroaming.org/wp-content/uploads/2025/02/OCPI-2.3.0.pdf
@@ -498,3 +499,47 @@ class OcpiLocation(Schema):
                     self.time_zone,
                 ),
             )
+
+
+class OcpiPriceComponent(Schema):
+    class PriceComponentType(enum.StrEnum):
+        FLAT = "FLAT"
+        ENERGY = "ENERGY"
+        PARKING_TIME = "PARKING_TIME"
+        TIME = "TIME"
+
+    type: PriceComponentType
+    price: float
+    vat: float | None = None
+    step_size: float | None = None
+    min_price: float | None = None
+    max_price: float | None = None
+
+
+class OcpiRestrictions(Schema):
+    start_date: datetime.datetime | None
+
+
+class OcpiTariffElement(Schema):
+    restrictions: OcpiRestrictions | None = None
+    price_components: list[OcpiPriceComponent]
+
+
+class OcpiTariff(Schema):
+    id: str
+    party_id: str
+    currency: str
+    elements: list[OcpiTariffElement]
+    tariff_alt_text: str | None = None
+    tariff_alt_url: str | None = None
+    last_updated: datetime.datetime
+    country_code: str
+
+    def convert(self, data_source: str) -> Tariff:
+        return Tariff(
+            data_source=data_source,
+            id_from_source=self.id,
+            currency=self.currency,
+            name=none_to_blank(self.tariff_alt_text),
+            url=none_to_blank(self.tariff_alt_url),
+        )

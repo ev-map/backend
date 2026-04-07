@@ -21,6 +21,7 @@ from evmap_backend.data_sources.ocpi.utils import (
     ocpi_post,
 )
 from evmap_backend.data_sources.sync import sync_chargers, sync_statuses
+from evmap_backend.pricing.sync import sync_pricing
 
 
 def deduplicate_chargers(chargers: Iterable[OcpiLocation]) -> Iterable[OcpiLocation]:
@@ -49,7 +50,11 @@ class BaseOcpiDataSource(DataSource):
 
     @abstractmethod
     def get_locations_data(self) -> Iterable[dict]:
-        """Get the data from the data source"""
+        """Get the locations data from the data source"""
+
+    def get_tariffs_data(self) -> Iterable[dict]:
+        """Get the tariffs data from the data source"""
+        raise NotImplementedError()
 
     def postprocess_locations(
         self, locations: Iterable[OcpiLocation]
@@ -58,7 +63,8 @@ class BaseOcpiDataSource(DataSource):
 
     def pull_data(self):
         root = self.get_locations_data()
-        locations = OcpiParser().parse_locations(root)
+        parser = OcpiParser()
+        locations = parser.parse_locations(root)
         locations = self.postprocess_locations(locations)
 
         with_status = DataType.DYNAMIC in self.supported_data_types
@@ -77,6 +83,10 @@ class BaseOcpiDataSource(DataSource):
                 if location.is_valid()
             ),
         )
+        if DataType.PRICING in self.supported_data_types:
+            tariffs_root = self.get_tariffs_data()
+            tariffs = parser.parse_tariffs(tariffs_root)
+            sync_pricing(self.id, self.id, (t.convert() for t in tariffs))
 
 
 class BaseOcpiRealtimeDataSource(DataSource):
@@ -292,6 +302,14 @@ class BaseEcoMovementUkOcpiDataSource(BaseOcpiDataSource):
             if len(result) < limit:
                 break
             offset += limit
+
+    def get_tariffs_data(self):
+        response = requests.get(
+            self.tariffs_url,
+            headers={"Authorization": f"Token {self.token}"},
+        )
+        response.raise_for_status()
+        return json.loads(response.text)["data"]
 
 
 class BaseEcoMovementUkOcpiRealtimeDataSource(BaseOcpiRealtimeDataSource):
