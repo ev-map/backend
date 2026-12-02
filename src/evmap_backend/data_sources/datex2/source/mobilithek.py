@@ -973,3 +973,21 @@ class Datex2MobilithekSmartopsRealtimeDataSource(BaseMobilithekDatex2DataSource)
     static_data_source = "mobilithek_smartops"
     license_attribution = "Eulektro GmbH"
     # https://mobilithek.info/offers/1060232582687268864
+
+
+class Datex2MobilithekEvryDataSource(BaseMobilithekDatex2DataSource):
+    id = "mobilithek_evry"
+    subscription_id = os.environ.get("MOBILITHEK_EVRY_STATIC_SUBSCRIPTION_ID")
+    parser = Datex2JsonParser()
+    license_attribution = "Evry Operations GmbH"
+    # https://mobilithek.info/offers/1063139298894585856
+
+
+class Datex2MobilithekEvryRealtimeDataSource(BaseMobilithekDatex2DataSource):
+    id = "mobilithek_evry_realtime"
+    subscription_id = os.environ.get("MOBILITHEK_EVRY_DYNAMIC_SUBSCRIPTION_ID")
+    parser = Datex2JsonParser()
+    supported_data_types = [DataType.DYNAMIC]
+    static_data_source = "mobilithek_evry"
+    license_attribution = "Evry Operations GmbH"
+    # https://mobilithek.info/offers/1063140578501058560
