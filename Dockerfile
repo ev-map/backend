@@ -1,5 +1,7 @@
 FROM python:3.14-slim
 
+COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /uvx /bin/
+
 RUN apt-get update && apt-get install -y \
     gdal-bin \
     libgdal-dev \
@@ -14,12 +16,13 @@ RUN apt-get update && apt-get install -y \
 
 WORKDIR /app
 
-# Copy code
-COPY pyproject.toml ./
-COPY src/ ./src/
-
 # Install dependencies
-RUN pip install -e . uvicorn[standard]
+COPY pyproject.toml uv.lock MANIFEST.in ./
+RUN uv sync --locked --no-dev --no-install-project
+
+# Copy code and install the project
+COPY src/ ./src/
+RUN uv sync --locked --no-dev --no-editable
 
 COPY docker/supervisord.conf /etc/
 
@@ -29,7 +32,7 @@ ENV DJANGO_SETTINGS_MODULE=evmap_backend.settings
 EXPOSE 8000
 
 # Run migrations and start server
-CMD python -m django migrate && \
-    python -m django collectstatic --noinput && \
-    python -m django setup_data_sources && \
+CMD .venv/bin/python -m django migrate && \
+    .venv/bin/python -m django collectstatic --noinput && \
+    .venv/bin/python -m django setup_data_sources && \
     supervisord -n -c /etc/supervisord.conf
