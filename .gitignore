@@ -11,3 +11,5 @@ db.sqlite3-journal
 __pycache__/
 *.py[cod]
 *.egg-info/
+
+AGENTS.md
