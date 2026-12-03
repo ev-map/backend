@@ -1,5 +1,5 @@
 from django.db.models import Max, QuerySet
-from ninja import Schema
+from ninja import Field, Schema
 
 
 class ChargingSiteSchema(Schema):
@@ -34,7 +34,9 @@ class ClusterSchema(Schema):
     center: tuple[float, float]
     count: int
     ids: list[int] | None
-    max_power: float
+    max_power: float = Field(
+        description="max power of the cluster's connectors in W, capped at 100 kW"
+    )
 
 
 class ChargingSitesSchema(Schema):

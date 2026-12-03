@@ -75,7 +75,6 @@ class ChargingSite(models.Model):
         output_field=models.PointField(srid=MERCATOR),
         db_persist=True,
     )
-
     site_evseid = EVSEIDField(evseid_type=EVSEIDType.STATION, blank=True)
 
     # address

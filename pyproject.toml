@@ -13,6 +13,7 @@ dependencies = [
     "opening-hours-py==1.1.*",
     "django-countries==8.2.*",
     "django-ninja==1.5.*",
+    "django-cte==5.0.*",
     "python-dotenv==1.2.*",
     "psycopg[c,pool] @ git+https://github.com/ev-map/psycopg.git@speed-up-split-query#subdirectory=psycopg",
     "psycopg-c @ git+https://github.com/ev-map/psycopg.git@speed-up-split-query#subdirectory=psycopg_c",
@@ -28,7 +29,7 @@ dependencies = [
     "dalf==0.7.1",
     "celery[redis]==5.6.*",
     "uvicorn[standard]",
-    "openpyxl==3.1.*"
+    "openpyxl==3.1.*",
 ]
 
 [project.optional-dependencies]
