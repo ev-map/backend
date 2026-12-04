@@ -22,7 +22,7 @@ RUN uv sync --locked --no-dev --no-install-project
 
 # Copy code and install the project
 COPY src/ ./src/
-RUN uv sync --locked --no-dev --no-editable
+RUN uv sync --locked --no-dev
 
 COPY docker/supervisord.conf /etc/
 
