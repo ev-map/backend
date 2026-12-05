@@ -3,6 +3,7 @@ import math
 from django.contrib.gis.gdal import CoordTransform, SpatialReference
 from django.contrib.gis.geos import Polygon
 from django.contrib.postgres.aggregates import ArrayAgg
+from django.db import connection, transaction
 from django.db.models import (
     Avg,
     Case,
@@ -191,23 +192,25 @@ def cluster_sites(
 
     clusters = []
     single_ids = []
-    # Performance relies on two server settings:
-    # - work_mem = 16MB: grouping a large viewport sorts ~230k rows, which spills to
-    #   disk with the default of 4MB.
-    # - jit = off: the planner heavily overestimates the cost of the per-cell
-    #   subqueries, which triggers JIT compilation that takes longer than the query.
-    for cell in _cells_query(queryset, grid_size):
-        if cell["count"] > 1:
-            clusters.append(
-                ClusterSchema(
-                    center=mercator_to_wgs84(cell["x"], cell["y"]),
-                    count=cell["count"],
-                    ids=cell["ids"],
-                    max_power=cell["max_power"],
+    # Note: grouping a large viewport sorts ~230k rows. This spills to disk with
+    # Postgres' default work_mem of 4MB; work_mem = 16MB (set on the server) avoids it.
+    with transaction.atomic(), connection.cursor() as cursor:
+        # The planner heavily overestimates the cost of the per-cell subqueries, which
+        # triggers JIT compilation that takes longer than the query itself. JIT stays
+        # enabled globally because it helps other queries (e.g. large syncs).
+        cursor.execute("SET LOCAL jit = off")
+        for cell in _cells_query(queryset, grid_size):
+            if cell["count"] > 1:
+                clusters.append(
+                    ClusterSchema(
+                        center=mercator_to_wgs84(cell["x"], cell["y"]),
+                        count=cell["count"],
+                        ids=cell["ids"],
+                        max_power=cell["max_power"],
+                    )
                 )
-            )
-        elif len(single_ids) < single_limit:
-            single_ids.append(cell["single_id"])
+            elif len(single_ids) < single_limit:
+                single_ids.append(cell["single_id"])
 
     singles = ChargingSite.objects.filter(id__in=single_ids)
     return clusters, singles
