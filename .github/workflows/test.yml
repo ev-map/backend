@@ -2,7 +2,7 @@ name: Tests
 
 on:
   push:
-    # master is tested via docker.yml, which gates the deployment on the tests
+    # master is tested via deploy.yml, which gates the deployment on the tests
     branches-ignore:
       - master
   workflow_call:
