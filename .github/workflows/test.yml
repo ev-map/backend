@@ -2,8 +2,10 @@ name: Tests
 
 on:
   push:
-    branches:
-      - '*'
+    # master is tested via docker.yml, which gates the deployment on the tests
+    branches-ignore:
+      - master
+  workflow_call:
 
 jobs:
   test:
@@ -28,7 +30,7 @@ jobs:
     - name: Set up uv
       uses: astral-sh/setup-uv@v6
       with:
-        version: '0.12.10'
+        version: '0.13.12'
         python-version: '3.14'
         enable-cache: true
 
