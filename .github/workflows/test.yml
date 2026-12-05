@@ -35,9 +35,9 @@ jobs:
         enable-cache: true
 
     - name: Install system dependencies
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y gdal-bin libgdal-dev
+      uses: awalsh128/cache-apt-pkgs-action@v2.0.0
+      with:
+        packages: gdal-bin libgdal-dev
 
     - name: Install Python dependencies
       run: uv sync --locked --extra dev
