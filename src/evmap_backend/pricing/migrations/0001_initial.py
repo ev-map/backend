@@ -7,11 +7,10 @@ import evmap_backend.pricing.fields
 
 
 class Migration(migrations.Migration):
-
     initial = True
 
     dependencies = [
-        ("chargers", "0016_connector_is_dc"),
+        ("chargers", "0022_connector_is_dc"),
     ]
 
     operations = [

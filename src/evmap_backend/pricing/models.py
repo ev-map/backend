@@ -35,6 +35,11 @@ class Tariff(models.Model):
     end_date = models.DateTimeField(null=True, blank=True)
 
     description = models.TextField(blank=True)
+    url = models.URLField(
+        max_length=1023,
+        blank=True,
+        help_text="Link to tariff details on the CPO's website.",
+    )
 
     min_price = models.DecimalField(
         max_digits=14,

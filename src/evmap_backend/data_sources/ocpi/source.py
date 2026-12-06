@@ -21,7 +21,6 @@ from evmap_backend.data_sources.ocpi.utils import (
     ocpi_post,
 )
 from evmap_backend.data_sources.sync import sync_chargers, sync_statuses
-from evmap_backend.pricing.sync import sync_pricing
 
 
 def deduplicate_chargers(chargers: Iterable[OcpiLocation]) -> Iterable[OcpiLocation]:
@@ -84,9 +83,9 @@ class BaseOcpiDataSource(DataSource):
             ),
         )
         if DataType.PRICING in self.supported_data_types:
-            tariffs_root = self.get_tariffs_data()
-            tariffs = parser.parse_tariffs(tariffs_root)
-            sync_pricing(self.id, self.id, (t.convert() for t in tariffs))
+            # TODO: convert tariff elements to PriceComponents and link tariffs to
+            #  chargepoints via the connectors' tariff_ids, then call sync_pricing.
+            raise NotImplementedError("OCPI tariff sync is not implemented yet")
 
 
 class BaseOcpiRealtimeDataSource(DataSource):

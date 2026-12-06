@@ -289,7 +289,7 @@ def parse_energy_rate(elem: dict, is_dynamic) -> Datex2EnergyRate:
     )
 
 
-def parse_site_pricing(elem: dict, is_dynamic: bool) -> Optional[Datex2SitePricing]:
+def parse_site_pricing(elem: dict, is_dynamic: bool) -> Datex2SitePricing | None:
     station_key = (
         "energyInfrastructureStationStatus"
         if is_dynamic

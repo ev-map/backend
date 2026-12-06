@@ -5,7 +5,6 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import List, Optional, Tuple
 
 from django.contrib.gis.geos import Point
 from django.core.exceptions import ValidationError
@@ -387,11 +386,11 @@ class Datex2EnergyPrice:
 
     price_type: PriceType
     value: float
-    tax_included: Optional[bool] = None
-    tax_rate: Optional[float] = None
+    tax_included: bool | None = None
+    tax_rate: float | None = None
     # timeBasedApplicability: fromMinute means "applies after N minutes"
-    from_minute: Optional[int] = None
-    to_minute: Optional[int] = None
+    from_minute: int | None = None
+    to_minute: int | None = None
 
     def convert(self) -> PriceComponent:
         if (
@@ -435,13 +434,13 @@ _PRICE_TYPE_MAP = {
 class Datex2EnergyRate:
     """A tariff / energy rate from a Datex2 refill point."""
 
-    id: Optional[str]
-    rate_policy: Optional[str]  # e.g. "adHoc"
-    currencies: List[str]  # ISO 4217, e.g. ["EUR"]
-    prices: List[Datex2EnergyPrice]
-    last_updated: Optional[datetime.datetime] = None
+    id: str | None
+    rate_policy: str | None  # e.g. "adHoc"
+    currencies: list[str]  # ISO 4217, e.g. ["EUR"]
+    prices: list[Datex2EnergyPrice]
+    last_updated: datetime.datetime | None = None
 
-    def convert(self, data_source: str) -> Tuple[Tariff, List[PriceComponent]]:
+    def convert(self, data_source: str) -> tuple[Tariff, list[PriceComponent]]:
         """Convert to an unsaved Tariff and list of unsaved PriceComponents."""
         currency = self.currencies[0] if self.currencies else "EUR"
 
@@ -463,7 +462,7 @@ class Datex2RefillPointPricing:
     """Pricing data for a single refill point (chargepoint)."""
 
     refill_point_id: str
-    energy_rates: List[Datex2EnergyRate]
+    energy_rates: list[Datex2EnergyRate]
 
 
 @dataclass
@@ -471,11 +470,11 @@ class Datex2SitePricing:
     """Pricing data for a single energy infrastructure site."""
 
     site_id: str
-    refill_point_pricings: List[Datex2RefillPointPricing]
+    refill_point_pricings: list[Datex2RefillPointPricing]
 
     def convert(
         self, data_source: str
-    ) -> List[Tuple[str, str, Tariff, List[PriceComponent]]]:
+    ) -> list[tuple[str, str, Tariff, list[PriceComponent]]]:
         """
         Convert to a list of (site_id, refill_point_id, Tariff, [PriceComponent]) tuples.
 

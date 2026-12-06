@@ -1,6 +1,6 @@
 import logging
+from collections.abc import Iterable
 from itertools import batched
-from typing import Dict, Iterable, List, Tuple
 
 from django.db import transaction
 from tqdm import tqdm
@@ -11,7 +11,7 @@ from evmap_backend.pricing.models import PriceComponent, Tariff
 logger = logging.getLogger(__name__)
 
 
-def _tariff_fingerprint(tariff: Tariff, components: List[PriceComponent]) -> tuple:
+def _tariff_fingerprint(tariff: Tariff, components: list[PriceComponent]) -> tuple:
     """
     Create a hashable fingerprint of a tariff + components for deduplication.
     Chargepoints with the same pricing fingerprint can share a Tariff.
@@ -47,7 +47,7 @@ def _tariff_fingerprint(tariff: Tariff, components: List[PriceComponent]) -> tup
 def sync_pricing(
     data_source: str,
     chargepoint_data_source: str,
-    pricing_data: Iterable[Tuple[str, str, Tariff, List[PriceComponent]]],
+    pricing_data: Iterable[tuple[str, str, Tariff, list[PriceComponent]]],
 ):
     """
     Sync pricing/tariff data from any data source.
@@ -66,9 +66,9 @@ def sync_pricing(
     """
     # Phase 1: Collect all unique tariffs and map chargepoint IDs to fingerprints
     # fingerprint -> (Tariff, [PriceComponent], set of chargepoint_ids)
-    fingerprint_map: Dict[tuple, Tuple[Tariff, List[PriceComponent], set]] = {}
+    fingerprint_map: dict[tuple, tuple[Tariff, list[PriceComponent], set]] = {}
     # chargepoint_id -> site_id (for chargepoint lookup)
-    cp_to_site: Dict[str, str] = {}
+    cp_to_site: dict[str, str] = {}
 
     for site_id, cp_id, tariff, components in tqdm(
         pricing_data, desc="Collecting pricing data"
@@ -88,7 +88,7 @@ def sync_pricing(
     all_cp_ids = set(cp_to_site.keys())
     all_site_ids = set(cp_to_site.values())
 
-    chargepoint_map: Dict[str, int] = {}  # chargepoint_id_from_source -> chargepoint.pk
+    chargepoint_map: dict[str, int] = {}  # chargepoint_id_from_source -> chargepoint.pk
     for batch in batched(all_site_ids, 500):
         chargepoints = Chargepoint.objects.filter(
             site__data_source=chargepoint_data_source,

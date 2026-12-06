@@ -4,9 +4,8 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ("chargers", "0015_alter_chargingsite_location"),
+        ("chargers", "0021_alter_connector_connector_type"),
     ]
 
     operations = [

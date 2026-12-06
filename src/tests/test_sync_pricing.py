@@ -117,7 +117,7 @@ class TestDatex2PricingConvert:
         assert components[0].tax_rate == Decimal("19.00")
 
     def test_time_component_convert(self, rate_with_time_component):
-        tariff, components = rate_with_time_component.convert("test_src")
+        _tariff, components = rate_with_time_component.convert("test_src")
         assert len(components) == 2
         energy = next(
             c for c in components if c.type == PriceComponent.PriceComponentType.ENERGY
@@ -157,7 +157,7 @@ class TestDatex2PricingConvert:
 @pytest.mark.django_db
 class TestSyncPricing:
     def test_basic_sync(self, site_with_chargepoints, simple_energy_rate):
-        site, cp1, cp2 = site_with_chargepoints
+        _site, _cp1, _cp2 = site_with_chargepoints
 
         site_pricings = [
             Datex2SitePricing(
@@ -202,7 +202,7 @@ class TestSyncPricing:
     def test_time_based_applicability(
         self, site_with_chargepoints, rate_with_time_component
     ):
-        site, cp1, cp2 = site_with_chargepoints
+        _site, _cp1, _cp2 = site_with_chargepoints
 
         site_pricings = [
             Datex2SitePricing(
@@ -240,7 +240,7 @@ class TestSyncPricing:
 
     def test_deduplication(self, site_with_chargepoints, simple_energy_rate):
         """Chargepoints with identical pricing should share a single tariff."""
-        site, cp1, cp2 = site_with_chargepoints
+        _site, _cp1, _cp2 = site_with_chargepoints
 
         site_pricings = [
             Datex2SitePricing(
@@ -268,7 +268,7 @@ class TestSyncPricing:
 
     def test_different_tariffs(self, site_with_chargepoints):
         """Chargepoints with different pricing should get separate tariffs."""
-        site, cp1, cp2 = site_with_chargepoints
+        _site, cp1, cp2 = site_with_chargepoints
 
         rate_ac = Datex2EnergyRate(
             id="adHoc",
@@ -328,7 +328,7 @@ class TestSyncPricing:
         self, site_with_chargepoints, simple_energy_rate
     ):
         """Re-syncing should replace old tariffs."""
-        site, cp1, cp2 = site_with_chargepoints
+        _site, _cp1, _cp2 = site_with_chargepoints
 
         site_pricings = [
             Datex2SitePricing(
