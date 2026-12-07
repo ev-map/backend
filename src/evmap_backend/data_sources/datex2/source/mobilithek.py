@@ -275,6 +275,16 @@ class Datex2MobilithekPumpDataSource(BaseMobilithekDatex2DataSource):
     # https://mobilithek.info/offers/969322788846231552
 
 
+class Datex2MobilithekPumpRealtimeDataSource(BaseMobilithekDatex2DataSource):
+    id = "mobilithek_pump_realtime"
+    subscription_id = os.environ.get("MOBILITHEK_PUMP_DYNAMIC_SUBSCRIPTION_ID")
+    parser = Datex2JsonParser()
+    supported_data_types = [DataType.DYNAMIC]
+    static_data_source = "mobilithek_pump"
+    license_attribution = "800 Volt Technologies GmbH, CC-0"
+    # https://mobilithek.info/offers/1065585922732371968
+
+
 class Datex2MobilithekM8MitDataSource(BaseMobilithekDatex2DataSource):
     id = "mobilithek_m8mit"
     subscription_id = os.environ.get("MOBILITHEK_M8MIT_STATIC_SUBSCRIPTION_ID")
