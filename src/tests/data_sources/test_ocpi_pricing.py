@@ -14,7 +14,6 @@ from evmap_backend.pricing.fields import days_to_bits
 from evmap_backend.pricing.models import PriceComponent, Tariff
 
 NOW = datetime.datetime(2026, 6, 15, 12, 0, tzinfo=datetime.UTC)
-TODAY = NOW.date()
 
 
 def make_tariff(**kwargs) -> OcpiTariff:
@@ -79,7 +78,7 @@ class TestOcpiTariffConvert:
                     ]
                 }
             ],
-        ).convert("src", NOW, TODAY)
+        ).convert("src", NOW)
 
         assert tariff.id_from_source == "GB/ABC/T1"
         assert tariff.is_adhoc is True
@@ -104,21 +103,19 @@ class TestOcpiTariffConvert:
                     ]
                 }
             ]
-        ).convert("src", NOW, TODAY)
+        ).convert("src", NOW)
         assert components[0].price == Decimal("0.1")
         assert components[0].step_size == 60
         assert components[1].price == Decimal("0.2")
 
     def test_tax_included(self):
         for value, expected in [("YES", True), ("N/A", True), ("NO", False)]:
-            _, components = make_tariff(tax_included=value).convert("src", NOW, TODAY)
+            _, components = make_tariff(tax_included=value).convert("src", NOW)
             assert components[0].tax_included is expected
 
     def test_tariff_type(self):
-        assert (
-            make_tariff(type="REGULAR").convert("src", NOW, TODAY)[0].is_adhoc is False
-        )
-        assert make_tariff(type=None).convert("src", NOW, TODAY)[0].is_adhoc is True
+        assert make_tariff(type="REGULAR").convert("src", NOW)[0].is_adhoc is False
+        assert make_tariff(type=None).convert("src", NOW)[0].is_adhoc is True
 
     def test_id_without_party(self):
         tariff = make_tariff(country_code=None, party_id=None, id=123)
@@ -127,7 +124,7 @@ class TestOcpiTariffConvert:
     def test_min_max_price(self):
         tariff, _ = make_tariff(
             min_price={"excl_vat": 1, "incl_vat": 1.2}, max_price="10.5"
-        ).convert("src", NOW, TODAY)
+        ).convert("src", NOW)
         assert tariff.min_price == Decimal("1.2")
         assert tariff.max_price == Decimal("10.5")
 
@@ -150,7 +147,7 @@ class TestOcpiTariffConvert:
                 },
                 {"price_components": [{"type": "ENERGY", "price": 0.4}]},
             ]
-        ).convert("src", NOW, TODAY)
+        ).convert("src", NOW)
 
         restricted, fallback = components
         assert restricted.order == 0
@@ -185,7 +182,7 @@ class TestOcpiTariffConvert:
                     "restrictions": {"day_of_week": days},
                 }
             ]
-        ).convert("src", NOW, TODAY)
+        ).convert("src", NOW)
         assert components[0].day_of_week == 0
 
     def test_expired_elements_are_dropped(self):
@@ -203,7 +200,7 @@ class TestOcpiTariffConvert:
                     "restrictions": {"start_date": "2026-06-15"},
                 },
             ]
-        ).convert("src", NOW, TODAY)
+        ).convert("src", NOW)
         assert len(components) == 1
         assert components[0].price == Decimal("0.6")
         assert components[0].order == 0
@@ -211,7 +208,7 @@ class TestOcpiTariffConvert:
 
     def test_expired_tariff(self):
         assert (
-            make_tariff(end_date_time="2026-06-01T00:00:00Z").convert("src", NOW, TODAY)
+            make_tariff(end_date_time="2026-06-01T00:00:00Z").convert("src", NOW)
             is None
         )
         assert (
@@ -222,7 +219,7 @@ class TestOcpiTariffConvert:
                         "restrictions": {"end_date": "2026-01-01"},
                     }
                 ]
-            ).convert("src", NOW, TODAY)
+            ).convert("src", NOW)
             is None
         )
 
@@ -241,17 +238,82 @@ class TestOcpiTariffConvert:
                 },
                 {"price_components": [{"type": "TIME", "price": 6}]},
             ]
-        ).convert("src", NOW, TODAY)
+        ).convert("src", NOW)
         assert [(c.type, c.price, c.order) for c in components] == [
             ("TIME", Decimal("0E-8"), 0),
             ("ENERGY", Decimal("0.5"), 0),
             ("TIME", Decimal("0.1"), 1),
         ]
 
+    def test_components_after_unrestricted_are_unreachable(self):
+        _, components = make_tariff(
+            elements=[
+                {"price_components": [{"type": "PARKING_TIME", "price": 30}]},
+                # never applies, the first PARKING_TIME component always matches
+                {"price_components": [{"type": "PARKING_TIME", "price": 60}]},
+                {
+                    "price_components": [{"type": "ENERGY", "price": 0.5}],
+                    "restrictions": {"start_time": "16:00", "end_time": "20:00"},
+                },
+                # min_duration 0 and all days are no restriction
+                {
+                    "price_components": [{"type": "ENERGY", "price": 0.4}],
+                    "restrictions": {
+                        "min_duration": 0,
+                        "day_of_week": [
+                            "MONDAY",
+                            "TUESDAY",
+                            "WEDNESDAY",
+                            "THURSDAY",
+                            "FRIDAY",
+                            "SATURDAY",
+                            "SUNDAY",
+                        ],
+                    },
+                },
+                {"price_components": [{"type": "ENERGY", "price": 0.3}]},
+            ]
+        ).convert("src", NOW)
+        assert [(c.type, c.price, c.order) for c in components] == [
+            ("PARKING_TIME", Decimal("0.5"), 0),
+            ("ENERGY", Decimal("0.5"), 2),
+            ("ENERGY", Decimal("0.4"), 3),
+        ]
+        assert components[2].min_duration is None
+
+    def test_unrestricted_zero_is_dropped_with_shadowed_components(self):
+        # Under first-match semantics, the idle fee can never apply
+        _, components = make_tariff(
+            elements=[
+                {
+                    "price_components": [{"type": "PARKING_TIME", "price": 0}],
+                    "restrictions": {"min_duration": 0},
+                },
+                {
+                    "price_components": [{"type": "PARKING_TIME", "price": 2.4}],
+                    "restrictions": {"min_duration": 18000},
+                },
+                {"price_components": [{"type": "ENERGY", "price": 0.5}]},
+            ]
+        ).convert("src", NOW)
+        assert [c.type for c in components] == ["ENERGY"]
+
+    def test_future_dated_element_is_not_unrestricted(self):
+        _, components = make_tariff(
+            elements=[
+                {
+                    "price_components": [{"type": "ENERGY", "price": 0.6}],
+                    "restrictions": {"start_date": "2026-07-01"},
+                },
+                {"price_components": [{"type": "ENERGY", "price": 0.5}]},
+            ]
+        ).convert("src", NOW)
+        assert [c.price for c in components] == [Decimal("0.6"), Decimal("0.5")]
+
     def test_free_tariff_has_no_components(self):
         tariff, components = make_tariff(
             elements=[{"price_components": [{"type": "ENERGY", "price": 0}]}]
-        ).convert("src", NOW, TODAY)
+        ).convert("src", NOW)
         assert tariff is not None
         assert components == []
 
@@ -264,7 +326,7 @@ class TestOcpiTariffConvert:
                 },
                 {"price_components": [{"type": "ENERGY", "price": 0.5}]},
             ]
-        ).convert("src", NOW, TODAY)
+        ).convert("src", NOW)
         assert [c.type for c in components] == ["ENERGY"]
 
     def test_lenient_parsing(self):
@@ -280,7 +342,7 @@ class TestOcpiTariffConvert:
                 }
             ],
         )
-        result, components = tariff.convert("src", NOW, TODAY)
+        result, components = tariff.convert("src", NOW)
         assert result.description == "plain text"
         assert components[0].time_start == datetime.time(0, 15)
         assert components[0].tax_rate is None
@@ -356,7 +418,7 @@ class TestSyncOcpiTariffs:
             make_tariff(id="unused"),
         ]
 
-        sync_ocpi_tariffs("ocpi_test", "ocpi_test", tariffs, refs)
+        sync_ocpi_tariffs("ocpi_test", tariffs, refs)
 
         assert Tariff.objects.filter(data_source="ocpi_test").count() == 2
         t1 = Tariff.objects.get(id_from_source="GB/ABC/T1")
@@ -376,9 +438,8 @@ class TestSyncOcpiTariffs:
 
     def test_resync_replaces_tariffs(self, chargepoints):
         refs = self._references(make_location("L1", [("1", ["T1"])]))
-        sync_ocpi_tariffs("ocpi_test", "ocpi_test", [make_tariff(id="T1")], refs)
+        sync_ocpi_tariffs("ocpi_test", [make_tariff(id="T1")], refs)
         sync_ocpi_tariffs(
-            "ocpi_test",
             "ocpi_test",
             [
                 make_tariff(
@@ -397,7 +458,6 @@ class TestSyncOcpiTariffs:
         refs = self._references(make_location("L1", [("1", ["T1"])]))
         sync_ocpi_tariffs(
             "ocpi_test",
-            "ocpi_test",
             [make_tariff(id="T1", country_code=None, party_id=None)],
             refs,
         )
@@ -410,7 +470,6 @@ class TestSyncOcpiTariffs:
             make_location("L1", [("1", ["T1"])], country_code=None, party_id=None)
         )
         sync_ocpi_tariffs(
-            "ocpi_test",
             "ocpi_test",
             [
                 make_tariff(id="T1", party_id="AAA"),
@@ -428,6 +487,6 @@ class TestSyncOcpiTariffs:
             last_updated="2026-02-01T00:00:00Z",
             elements=[{"price_components": [{"type": "ENERGY", "price": 0.9}]}],
         )
-        sync_ocpi_tariffs("ocpi_test", "ocpi_test", [new, old], refs)
+        sync_ocpi_tariffs("ocpi_test", [new, old], refs)
         tariff = Tariff.objects.get(data_source="ocpi_test")
         assert tariff.price_components.get().price == Decimal("0.9")

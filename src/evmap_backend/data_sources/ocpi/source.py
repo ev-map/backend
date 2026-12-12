@@ -124,7 +124,7 @@ class BaseOcpiDataSource(DataSource):
 
         if with_pricing:
             tariffs = parser.parse_tariffs(self.get_tariffs_data())
-            sync_ocpi_tariffs(self.id, self.id, tariffs, tariff_references)
+            sync_ocpi_tariffs(self.id, tariffs, tariff_references)
 
 
 class BaseOcpiRealtimeDataSource(DataSource):
@@ -241,7 +241,7 @@ class BaseOcpiConnectionDataSource(DataSource):
                     conn.tariffs_url, token, extra_auth_header=self.extra_auth_header
                 )
             )
-            sync_ocpi_tariffs(self.id, self.id, tariffs, tariff_references)
+            sync_ocpi_tariffs(self.id, tariffs, tariff_references)
 
     def _fetch_endpoints(self, conn: OcpiConnection):
         versions = ocpi_get(conn.url, conn.token_b)

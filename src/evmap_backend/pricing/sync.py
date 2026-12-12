@@ -10,39 +10,16 @@ from evmap_backend.pricing.models import PriceComponent, Tariff
 
 logger = logging.getLogger(__name__)
 
+# Fields that define a tariff's content. Everything except the identity and links.
 _COMPONENT_FINGERPRINT_FIELDS = [
-    "type",
-    "order",
-    "price",
-    "tax_included",
-    "tax_rate",
-    "step_size",
-    "min_price",
-    "max_price",
-    "day_of_week",
-    "time_start",
-    "time_end",
-    "date_start",
-    "date_end",
-    "min_energy",
-    "max_energy",
-    "min_power",
-    "max_power",
-    "min_duration",
-    "max_duration",
+    f.attname
+    for f in PriceComponent._meta.concrete_fields
+    if f.name not in ("id", "tariff")
 ]
-
 _TARIFF_FINGERPRINT_FIELDS = [
-    "id_from_source",
-    "name",
-    "is_adhoc",
-    "currency",
-    "start_date",
-    "end_date",
-    "description",
-    "url",
-    "min_price",
-    "max_price",
+    f.attname
+    for f in Tariff._meta.concrete_fields
+    if f.name not in ("id", "data_source")
 ]
 
 
@@ -124,7 +101,8 @@ def sync_pricing(
 
     # Phase 3: Replace tariffs in a transaction
     with transaction.atomic():
-        old_count, _ = Tariff.objects.filter(data_source=data_source).delete()
+        _, deleted = Tariff.objects.filter(data_source=data_source).delete()
+        old_count = deleted.get(Tariff._meta.label, 0)
         if old_count:
             logger.info(f"Deleted {old_count} old tariff(s) from {data_source}")
 

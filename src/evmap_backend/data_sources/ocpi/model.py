@@ -7,6 +7,7 @@ from math import sqrt
 
 from django.contrib.gis.geos import Point
 from django.core.exceptions import ValidationError
+from django.utils.timezone import localdate
 from ninja import Schema
 from pydantic import field_validator
 from pytz import timezone
@@ -528,13 +529,8 @@ class OcpiDisplayText(Schema):
 
 
 class OcpiPriceComponent(Schema):
-    class PriceComponentType(enum.StrEnum):
-        FLAT = "FLAT"
-        ENERGY = "ENERGY"
-        PARKING_TIME = "PARKING_TIME"
-        TIME = "TIME"
-
-    type: PriceComponentType
+    # our PriceComponentType uses the same values as OCPI
+    type: PriceComponent.PriceComponentType
     price: Decimal  # excl. VAT unless the tariff says otherwise (OCPI 2.3 tax_included)
     vat: Decimal | None = None
     step_size: int = 1
@@ -547,13 +543,13 @@ class OcpiPriceComponent(Schema):
     ) -> PriceComponent:
         price = self.price
         if self.type in (
-            self.PriceComponentType.TIME,
-            self.PriceComponentType.PARKING_TIME,
+            PriceComponent.PriceComponentType.TIME,
+            PriceComponent.PriceComponentType.PARKING_TIME,
         ):
             # OCPI time prices are per hour, ours are per minute
             price = price / 60
         component = PriceComponent(
-            type=price_component_type_mapping[self.type],
+            type=self.type,
             order=order,
             price=price.quantize(Decimal("1e-8")),
             tax_included=tax_included,
@@ -565,14 +561,6 @@ class OcpiPriceComponent(Schema):
         if restrictions is not None:
             restrictions.apply(component)
         return component
-
-
-price_component_type_mapping = {
-    OcpiPriceComponent.PriceComponentType.FLAT: PriceComponent.PriceComponentType.FLAT,
-    OcpiPriceComponent.PriceComponentType.ENERGY: PriceComponent.PriceComponentType.ENERGY,
-    OcpiPriceComponent.PriceComponentType.TIME: PriceComponent.PriceComponentType.TIME,
-    OcpiPriceComponent.PriceComponentType.PARKING_TIME: PriceComponent.PriceComponentType.PARKING_TIME,
-}
 
 
 class OcpiDayOfWeek(enum.StrEnum):
@@ -609,59 +597,73 @@ class OcpiTariffRestrictions(Schema):
             return "00:00"
         return value
 
-    def is_supported(self) -> bool:
-        """Whether this element can be represented by our model at all"""
+    @field_validator("min_kwh", "min_power", "min_duration", mode="after")
+    @classmethod
+    def _zero_minimum(cls, value):
+        # a minimum of 0 is no restriction
+        return value or None
+
+    @field_validator("day_of_week", mode="after")
+    @classmethod
+    def _all_days(cls, value):
+        # all days is no restriction
+        return None if value is not None and len(set(value)) == 7 else value or None
+
+    def is_applicable(self, today: datetime.date) -> bool:
+        """Whether this element can still apply and is supported by our model"""
         return (
             self.reservation is None
             and self.min_current is None
             and self.max_current is None
+            # end_date is exclusive
+            and (self.end_date is None or self.end_date > today)
         )
 
-    def is_expired(self, today: datetime.date) -> bool:
-        # end_date is exclusive
-        return self.end_date is not None and self.end_date <= today
+    def is_unrestricted(self, today: datetime.date) -> bool:
+        """Whether this element currently applies to every charging session"""
+        return (
+            self.start_time is None
+            and self.end_time is None
+            and (self.start_date is None or self.start_date <= today)
+            and self.end_date is None
+            and self.min_kwh is None
+            and self.max_kwh is None
+            and self.min_power is None
+            and self.max_power is None
+            and self.min_duration is None
+            and self.max_duration is None
+            and self.day_of_week is None
+        )
 
     def apply(self, component: PriceComponent):
+        def scaled(value, factor):
+            return value * factor if value is not None else None
+
         component.time_start = self.start_time
         component.time_end = self.end_time
         component.date_start = self.start_date
         component.date_end = self.end_date
-        component.min_energy = self.min_kwh * 1000 if self.min_kwh is not None else None
-        component.max_energy = self.max_kwh * 1000 if self.max_kwh is not None else None
-        component.min_power = (
-            self.min_power * 1000 if self.min_power is not None else None
-        )
-        component.max_power = (
-            self.max_power * 1000 if self.max_power is not None else None
-        )
+        component.min_energy = scaled(self.min_kwh, 1000)
+        component.max_energy = scaled(self.max_kwh, 1000)
+        component.min_power = scaled(self.min_power, 1000)
+        component.max_power = scaled(self.max_power, 1000)
         component.min_duration = self.min_duration
         component.max_duration = self.max_duration
         if self.day_of_week:
-            bits = days_to_bits(*{d.value.lower() for d in self.day_of_week})
-            # all days = no restriction
-            component.day_of_week = 0 if bits == 127 else bits
+            component.day_of_week = days_to_bits(
+                *{d.value.lower() for d in self.day_of_week}
+            )
 
 
 class OcpiTariffElement(Schema):
     restrictions: OcpiTariffRestrictions | None = None
     price_components: list[OcpiPriceComponent]
 
+    def is_applicable(self, today: datetime.date) -> bool:
+        return self.restrictions is None or self.restrictions.is_applicable(today)
 
-def _price_value(value):
-    """
-    Tariff min_price/max_price: OCPI 2.2 uses a Price object (excl_vat/incl_vat), some feeds
-    give a plain number.
-    """
-    if isinstance(value, dict):
-        for key in ("incl_vat", "excl_vat", "before_taxes"):
-            if value.get(key) is not None:
-                return value[key]
-        return None
-    return value
-
-
-def _as_aware(dt: datetime.datetime) -> datetime.datetime:
-    return dt if dt.tzinfo is not None else dt.replace(tzinfo=datetime.UTC)
+    def is_unrestricted(self, today: datetime.date) -> bool:
+        return self.restrictions is None or self.restrictions.is_unrestricted(today)
 
 
 class OcpiTariff(Schema):
@@ -713,7 +715,24 @@ class OcpiTariff(Schema):
     @field_validator("min_price", "max_price", mode="before")
     @classmethod
     def _price(cls, value):
-        return _price_value(value)
+        # OCPI 2.2 uses a Price object, some sources give a plain number
+        if isinstance(value, dict):
+            return next(
+                (
+                    value[key]
+                    for key in ("incl_vat", "excl_vat", "before_taxes")
+                    if value.get(key) is not None
+                ),
+                None,
+            )
+        return value
+
+    @field_validator("start_date_time", "end_date_time", "last_updated", mode="after")
+    @classmethod
+    def _aware(cls, value):
+        if value is not None and value.tzinfo is None:
+            return value.replace(tzinfo=datetime.UTC)
+        return value
 
     @property
     def key(self) -> tuple[str | None, str | None, str]:
@@ -725,10 +744,6 @@ class OcpiTariff(Schema):
             return f"{self.country_code}/{self.party_id}/{self.id}"
         return self.id
 
-    @property
-    def last_updated_aware(self) -> datetime.datetime:
-        return _as_aware(self.last_updated)
-
     def get_alt_text(self) -> str | None:
         if not self.tariff_alt_text:
             return None
@@ -738,50 +753,45 @@ class OcpiTariff(Schema):
         )
         return text.text
 
-    def is_expired(self, now: datetime.datetime) -> bool:
-        return self.end_date_time is not None and _as_aware(self.end_date_time) <= now
-
     def convert(
-        self, data_source: str, now: datetime.datetime, today: datetime.date
+        self, data_source: str, now: datetime.datetime
     ) -> tuple[Tariff, list[PriceComponent]] | None:
         """
         Convert to an unsaved Tariff and its PriceComponents.
 
-        Elements are kept in their original order (stored as PriceComponent.order), as OCPI
-        uses the first matching element for each component type. Returns None if the tariff
-        has no elements that are currently or will be valid.
+        OCPI uses the first matching element for each component type, so we keep the element
+        order (PriceComponent.order) and only drop components that can never make a
+        difference. Returns None if the tariff is no longer valid.
         """
-        if self.is_expired(now):
+        if self.end_date_time is not None and self.end_date_time <= now:
             return None
 
-        # Without tax_included (OCPI < 2.3), prices are excl. VAT according to the spec
-        tax_included = self.tax_included in (
-            self.TaxIncluded.YES,
-            self.TaxIncluded.N_A,
-        )
-
-        elements = []
-        for element in self.elements:
-            r = element.restrictions
-            if r is not None and not r.is_supported():
-                logger.debug(f"Skipping unsupported tariff element in {self.id}: {r}")
-                continue
-            if r is not None and r.is_expired(today):
-                continue
-            elements.append(element)
+        today = localdate(now)
+        elements = [e for e in self.elements if e.is_applicable(today)]
         if self.elements and not elements:
             return None
 
-        components = []
+        # Components after an unrestricted component of the same type are unreachable
+        reachable = []
+        unrestricted_types = set()
         for order, element in enumerate(elements):
-            later_types = {
-                pc.type for e in elements[order + 1 :] for pc in e.price_components
-            }
             for pc in element.price_components:
-                # A zero price only matters if it shadows a later element of the same type
-                if pc.price == 0 and pc.type not in later_types:
-                    continue
-                components.append(pc.convert(order, element.restrictions, tax_included))
+                if pc.type not in unrestricted_types:
+                    reachable.append((order, element, pc))
+            if element.is_unrestricted(today):
+                unrestricted_types.update(pc.type for pc in element.price_components)
+
+        # Zero prices only matter if they shadow a later component of the same type
+        # Without tax_included (OCPI < 2.3), prices are excl. VAT according to the spec
+        tax_included = self.tax_included in (self.TaxIncluded.YES, self.TaxIncluded.N_A)
+        components = []
+        later_types = set()
+        for order, element, pc in reversed(reachable):
+            if pc.price == 0 and pc.type not in later_types:
+                continue
+            later_types.add(pc.type)
+            components.append(pc.convert(order, element.restrictions, tax_included))
+        components.reverse()
 
         tariff = Tariff(
             data_source=data_source,
@@ -789,10 +799,8 @@ class OcpiTariff(Schema):
             name=none_to_blank(self.name),
             is_adhoc=self.type in (None, self.TariffType.AD_HOC_PAYMENT),
             currency=self.currency,
-            start_date=_as_aware(self.start_date_time)
-            if self.start_date_time
-            else None,
-            end_date=_as_aware(self.end_date_time) if self.end_date_time else None,
+            start_date=self.start_date_time,
+            end_date=self.end_date_time,
             description=none_to_blank(self.get_alt_text()),
             url=none_to_blank(self.tariff_alt_url),
             min_price=self.min_price,

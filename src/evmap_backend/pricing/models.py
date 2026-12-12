@@ -1,6 +1,8 @@
+from decimal import ROUND_HALF_UP, Decimal
+
 from django.db import models
 
-from evmap_backend.pricing.fields import DayOfWeekBitField
+from evmap_backend.pricing.fields import DayOfWeekBitField, bits_to_days
 
 
 class Tariff(models.Model):
@@ -208,24 +210,44 @@ class PriceComponent(models.Model):
     }
 
     def __str__(self):
-        from decimal import ROUND_HALF_UP, Decimal
-
         gross = self.price
         if not self.tax_included and self.tax_rate:
             gross = self.price * (1 + self.tax_rate / 100)
-        gross = gross.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        # up to 4 decimals for small per-minute prices (e.g. 0.25/h = 0.0042/min)
+        gross = gross.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+        if gross == gross.quantize(Decimal("0.01")):
+            gross = gross.quantize(Decimal("0.01"))
 
         unit = self._UNIT_LABELS.get(self.type, "")
         currency = self.tariff.currency if self.tariff_id else ""
         parts = [f"{gross} {currency}{unit}"]
-        if self.min_duration:
-            parts.append(f"after {self.min_duration // 60} min")
+
+        def range_str(start, end, fmt=str):
+            return f"{fmt(start) if start is not None else ''}–{fmt(end) if end is not None else ''}"
+
+        if self.min_duration or self.max_duration:
+            parts.append(
+                range_str(self.min_duration, self.max_duration, lambda s: s // 60)
+                + " min"
+            )
+        if self.min_energy or self.max_energy:
+            parts.append(
+                range_str(self.min_energy, self.max_energy, lambda e: f"{e / 1000:g}")
+                + " kWh"
+            )
+        if self.min_power or self.max_power:
+            parts.append(
+                range_str(self.min_power, self.max_power, lambda p: f"{p / 1000:g}")
+                + " kW"
+            )
         if self.time_start or self.time_end:
-            start = self.time_start.strftime("%H:%M") if self.time_start else ""
-            end = self.time_end.strftime("%H:%M") if self.time_end else ""
-            parts.append(f"{start}–{end}")
+            parts.append(
+                range_str(self.time_start, self.time_end, lambda t: t.strftime("%H:%M"))
+            )
+        if self.day_of_week:
+            parts.append(",".join(d[:2] for d in bits_to_days(self.day_of_week)))
         if self.date_start or self.date_end:
-            parts.append(f"[{self.date_start or ''}–{self.date_end or ''})")
+            parts.append(f"[{range_str(self.date_start, self.date_end)})")
         return " ".join(parts)
 
 

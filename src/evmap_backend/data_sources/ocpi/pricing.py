@@ -40,14 +40,13 @@ def _deduplicate_tariffs(tariffs: Iterable[OcpiTariff]) -> dict[TariffKey, OcpiT
     by_key: dict[TariffKey, OcpiTariff] = {}
     for tariff in tariffs:
         existing = by_key.get(tariff.key)
-        if existing is None or existing.last_updated_aware < tariff.last_updated_aware:
+        if existing is None or existing.last_updated < tariff.last_updated:
             by_key[tariff.key] = tariff
     return by_key
 
 
 def sync_ocpi_tariffs(
     data_source: str,
-    chargepoint_data_source: str,
     tariffs: Iterable[OcpiTariff],
     references: OcpiTariffReferences,
 ):
@@ -64,7 +63,6 @@ def sync_ocpi_tariffs(
         by_id[tariff.id].append(tariff)
 
     now = timezone.now()
-    today = timezone.localdate()
     converted = {}
 
     unresolved = set()
@@ -80,14 +78,14 @@ def sync_ocpi_tariffs(
                 tariff = candidates[0]
 
             if tariff.key not in converted:
-                converted[tariff.key] = tariff.convert(data_source, now, today)
+                converted[tariff.key] = tariff.convert(data_source, now)
             result = converted[tariff.key]
             if result is None:
                 continue
             for site_id, chargepoint_id in chargepoints:
                 yield site_id, chargepoint_id, *result
 
-    sync_pricing(data_source, chargepoint_data_source, pricing_data())
+    sync_pricing(data_source, data_source, pricing_data())
 
     if unresolved:
         logger.warning(
