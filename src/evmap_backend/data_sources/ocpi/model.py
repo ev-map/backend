@@ -217,6 +217,9 @@ class OcpiConnector(Schema):
 
         voltage = self.max_voltage or self.voltage
         amperage = self.max_amperage or self.amperage
+        if voltage is None or amperage is None:
+            # e.g. max_amperage given as 0 without a fallback value
+            return 0
         return voltage * amperage * power_factor
 
     def convert(self) -> Connector:
