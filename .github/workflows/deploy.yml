@@ -66,8 +66,25 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  deploy:
+  pre-commit-ci:
+    # pre-commit.ci is an external app that reports a commit status instead of
+    # running as a job here, so poll for its result. Runs after the build so
+    # pre-commit.ci has had time to finish (the action only retries for ~50s).
     needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: read
+    steps:
+      - name: Wait for pre-commit.ci status
+        uses: cloudposse/github-action-wait-commit-status@v0.2.2
+        with:
+          repository: ${{ github.repository }}
+          sha: ${{ github.sha }}
+          status: pre-commit.ci - push
+
+  deploy:
+    needs: pre-commit-ci
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     environment:
