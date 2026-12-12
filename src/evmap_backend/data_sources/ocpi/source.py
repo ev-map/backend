@@ -1,6 +1,8 @@
 import gzip
 import json
+import logging
 import os
+import time
 from abc import abstractmethod
 from collections.abc import Iterable
 
@@ -15,12 +17,37 @@ from evmap_backend.data_sources.ocpi.model import (
 )
 from evmap_backend.data_sources.ocpi.models import OcpiConnection, generate_token
 from evmap_backend.data_sources.ocpi.parser import OcpiLocation, OcpiParser
+from evmap_backend.data_sources.ocpi.pricing import (
+    OcpiTariffReferences,
+    sync_ocpi_tariffs,
+)
 from evmap_backend.data_sources.ocpi.utils import (
     ocpi_get,
     ocpi_get_paginated,
     ocpi_post,
 )
 from evmap_backend.data_sources.sync import sync_chargers, sync_statuses
+
+logger = logging.getLogger(__name__)
+
+
+def get_with_rate_limit_retry(
+    url: str, max_wait: int = 120, **kwargs
+) -> requests.Response:
+    """
+    GET request that waits and retries once if the server responds with 429 and a
+    Retry-After header (some sources only allow one request every few seconds, so fetching
+    tariffs right after locations can trigger this).
+    """
+    response = requests.get(url, **kwargs)
+    retry_after = response.headers.get("Retry-After")
+    if response.status_code == 429 and retry_after and retry_after.isdigit():
+        wait = int(retry_after)
+        if wait <= max_wait:
+            logger.info(f"Rate limited by {url}, retrying in {wait} s")
+            time.sleep(wait + 1)
+            response = requests.get(url, **kwargs)
+    return response
 
 
 def deduplicate_chargers(chargers: Iterable[OcpiLocation]) -> Iterable[OcpiLocation]:
@@ -41,6 +68,7 @@ class BaseOcpiDataSource(DataSource):
     license_attribution_link: str | None = None
     ignore_evseids: bool = False
     uid_as_evseid: bool = False
+    tariffs_url: str | None = None
 
     @abstractmethod
     @classproperty
@@ -52,8 +80,14 @@ class BaseOcpiDataSource(DataSource):
         """Get the locations data from the data source"""
 
     def get_tariffs_data(self) -> Iterable[dict]:
-        """Get the tariffs data from the data source"""
-        raise NotImplementedError()
+        """
+        Get the tariffs data from the data source.
+        By default, fetches tariffs_url and supports both bare lists and OCPI responses.
+        """
+        response = get_with_rate_limit_retry(self.tariffs_url)
+        response.raise_for_status()
+        data = response.json()
+        return data["data"] if isinstance(data, dict) else data
 
     def postprocess_locations(
         self, locations: Iterable[OcpiLocation]
@@ -65,6 +99,11 @@ class BaseOcpiDataSource(DataSource):
         parser = OcpiParser()
         locations = parser.parse_locations(root)
         locations = self.postprocess_locations(locations)
+
+        with_pricing = DataType.PRICING in self.supported_data_types
+        if with_pricing:
+            tariff_references = OcpiTariffReferences()
+            locations = tariff_references.collect(locations)
 
         with_status = DataType.DYNAMIC in self.supported_data_types
         sync_chargers(
@@ -82,10 +121,10 @@ class BaseOcpiDataSource(DataSource):
                 if location.is_valid()
             ),
         )
-        if DataType.PRICING in self.supported_data_types:
-            # TODO: convert tariff elements to PriceComponents and link tariffs to
-            #  chargepoints via the connectors' tariff_ids, then call sync_pricing.
-            raise NotImplementedError("OCPI tariff sync is not implemented yet")
+
+        if with_pricing:
+            tariffs = parser.parse_tariffs(self.get_tariffs_data())
+            sync_ocpi_tariffs(self.id, self.id, tariffs, tariff_references)
 
 
 class BaseOcpiRealtimeDataSource(DataSource):
@@ -171,9 +210,17 @@ class BaseOcpiConnectionDataSource(DataSource):
         root = ocpi_get_paginated(
             conn.locations_url, token, extra_auth_header=self.extra_auth_header
         )
-        locations = OcpiParser().parse_locations(root)
+        parser = OcpiParser()
+        locations = parser.parse_locations(root)
         locations = self.postprocess_locations(locations)
         with_status = DataType.DYNAMIC in self.supported_data_types
+
+        with_pricing = (
+            DataType.PRICING in self.supported_data_types and conn.tariffs_url
+        )
+        if with_pricing:
+            tariff_references = OcpiTariffReferences()
+            locations = tariff_references.collect(locations)
         sync_chargers(
             self.id,
             (
@@ -187,6 +234,14 @@ class BaseOcpiConnectionDataSource(DataSource):
                 if location.is_valid()
             ),
         )
+
+        if with_pricing:
+            tariffs = parser.parse_tariffs(
+                ocpi_get_paginated(
+                    conn.tariffs_url, token, extra_auth_header=self.extra_auth_header
+                )
+            )
+            sync_ocpi_tariffs(self.id, self.id, tariffs, tariff_references)
 
     def _fetch_endpoints(self, conn: OcpiConnection):
         versions = ocpi_get(conn.url, conn.token_b)
@@ -277,7 +332,7 @@ class BaseEcoMovementUkOcpiDataSource(BaseOcpiDataSource):
 
     locations_url = "https://open-chargepoints.com/api/ocpi/cpo/2.2.1/locations"
     tariffs_url = "https://open-chargepoints.com/api/ocpi/cpo/2.2.1/tariffs"
-    supported_data_types = [DataType.STATIC]
+    supported_data_types = [DataType.STATIC, DataType.PRICING]
     supported_update_methods = [UpdateMethod.PULL]
     license_attribution = "Eco-Movement BV"
 
@@ -286,12 +341,12 @@ class BaseEcoMovementUkOcpiDataSource(BaseOcpiDataSource):
     def token(self) -> str:
         pass
 
-    def get_locations_data(self):
+    def _get_paginated(self, url: str) -> Iterable[dict]:
         offset = 0
         limit = 1000
         while True:
             response = requests.get(
-                self.locations_url,
+                url,
                 params={"limit": limit, "offset": offset},
                 headers={"Authorization": f"Token {self.token}"},
             )
@@ -302,13 +357,11 @@ class BaseEcoMovementUkOcpiDataSource(BaseOcpiDataSource):
                 break
             offset += limit
 
+    def get_locations_data(self):
+        return self._get_paginated(self.locations_url)
+
     def get_tariffs_data(self):
-        response = requests.get(
-            self.tariffs_url,
-            headers={"Authorization": f"Token {self.token}"},
-        )
-        response.raise_for_status()
-        return json.loads(response.text)["data"]
+        return self._get_paginated(self.tariffs_url)
 
 
 class BaseEcoMovementUkOcpiRealtimeDataSource(BaseOcpiRealtimeDataSource):
@@ -342,11 +395,19 @@ class NdwNetherlandsOcpiDataSource(BaseOcpiDataSource):
     license_attribution = "Nationaal Dataportaal Wegverkeer"
     # https://docs.ndw.nu/en/data-uitwisseling/interface-beschrijvingen/dafne-api
 
-    supported_data_types = [DataType.STATIC, DataType.DYNAMIC]
+    supported_data_types = [DataType.STATIC, DataType.DYNAMIC, DataType.PRICING]
     id = "ndw_netherlands"
 
     def get_locations_data(self):
-        response = requests.get(self.locations_url)
+        return self._get_gzipped_json(self.locations_url)
+
+    def get_tariffs_data(self):
+        return self._get_gzipped_json(self.tariffs_url)
+
+    @staticmethod
+    def _get_gzipped_json(url: str):
+        response = requests.get(url)
+        response.raise_for_status()
         unzipped = gzip.decompress(response.content).decode("utf-8")
         return json.loads(unzipped)
 
@@ -572,7 +633,7 @@ class MfgUkOcpiDataSource(BaseOcpiDataSource):
     locations_url = "https://opendata.motorfuelgroup.net/locations"
     tariffs_url = "https://opendata.motorfuelgroup.net/tariffs"
 
-    supported_data_types = [DataType.STATIC, DataType.DYNAMIC]
+    supported_data_types = [DataType.STATIC, DataType.DYNAMIC, DataType.PRICING]
     id = "mfg_uk"
     license_attribution = "Motor Fuel Limited"
     # https://www.motorfuelgroup.com/ev-power/ -> Open data
@@ -587,7 +648,7 @@ class GeniepointUkOcpiDataSource(BaseOcpiDataSource):
     locations_url = "https://opendata.geniepoint.co.uk/locations"
     tariffs_url = "https://opendata.geniepoint.co.uk/tariffs"
 
-    supported_data_types = [DataType.STATIC, DataType.DYNAMIC]
+    supported_data_types = [DataType.STATIC, DataType.DYNAMIC, DataType.PRICING]
     id = "geniepoint_uk"
     license_attribution = "GeniePoint"
     # https://www.equans.co.uk/drivers-geniepoint/open-data
@@ -602,7 +663,7 @@ class ClenergyUkOcpiDataSource(BaseOcpiDataSource):
     locations_url = "https://api.clenergy.online/development/pcpr/locations"
     tariffs_url = "https://api.clenergy.online/development/pcpr/tariffs"
 
-    supported_data_types = [DataType.STATIC, DataType.DYNAMIC]
+    supported_data_types = [DataType.STATIC, DataType.DYNAMIC, DataType.PRICING]
     id = "clenergy_uk"
     license_attribution = "Clenergy EV Ltd."
     # https://www.clenergy-ev.com/open-data/
@@ -634,7 +695,7 @@ class FastnedUkOcpiDataSource(BaseOcpiDataSource):
     )
     tariffs_url = "https://uk-public.api.fastned.nl/uk-public/ocpi/cpo/2.2.1/tariffs"
     api_key = os.environ.get("FASTNED_UK_API_KEY")
-    supported_data_types = [DataType.STATIC, DataType.DYNAMIC]
+    supported_data_types = [DataType.STATIC, DataType.DYNAMIC, DataType.PRICING]
     id = "fastned_uk"
     license_attribution = "Fastned UK Ltd."
     # https://www.fastnedcharging.com/en-gb/uk-open-data
@@ -642,6 +703,14 @@ class FastnedUkOcpiDataSource(BaseOcpiDataSource):
     def get_locations_data(self):
         response = requests.get(
             self.locations_url,
+            headers={"x-api-key": self.api_key},
+        )
+        response.raise_for_status()
+        return json.loads(response.text)["data"]
+
+    def get_tariffs_data(self):
+        response = requests.get(
+            self.tariffs_url,
             headers={"x-api-key": self.api_key},
         )
         response.raise_for_status()
@@ -689,14 +758,14 @@ class ScottishPowerUkOcpiDataSource(BaseOcpiDataSource):
         "https://api.fuuse.io/opendata/e11a667d-c56a-468f-b8d3-a50b41628292/tariff"
     )
 
-    supported_data_types = [DataType.STATIC, DataType.DYNAMIC]
+    supported_data_types = [DataType.STATIC, DataType.DYNAMIC, DataType.PRICING]
     id = "scottish_power_uk"
     license_attribution = "ScottishPower Energy Retail Limited"
     ignore_evseids = True
     # https://www.scottishpower.co.uk/blog/public-ev-charging
 
     def get_locations_data(self):
-        response = requests.get(self.locations_url)
+        response = get_with_rate_limit_retry(self.locations_url)
         response.raise_for_status()
         return json.loads(response.text)["data"]
 
@@ -707,19 +776,20 @@ class GridserveUkOcpiDataSource(BaseOcpiDataSource):
 
     api_key = os.environ.get("GRIDSERVE_UK_API_KEY")
 
-    supported_data_types = [DataType.STATIC, DataType.DYNAMIC]
+    supported_data_types = [DataType.STATIC, DataType.DYNAMIC, DataType.PRICING]
     id = "gridserve_uk"
     license_attribution = "GRIDSERVE"
     uid_as_evseid = True
     # https://www.gridserve.com/open-data/
 
     def get_locations_data(self):
-        response = requests.get(
-            self.locations_url,
-            headers={
-                "ec-subscription-key": self.api_key,
-            },
-        )
+        return self._get(self.locations_url)
+
+    def get_tariffs_data(self):
+        return self._get(self.tariffs_url)
+
+    def _get(self, url: str):
+        response = requests.get(url, headers={"ec-subscription-key": self.api_key})
         response.raise_for_status()
         return json.loads(response.text)
 
@@ -728,7 +798,7 @@ class UrbanFoxUkOcpiDataSource(BaseOcpiDataSource):
     locations_url = "https://api.urbanfox.network/api/opendata/locations"
     tariffs_url = "https://api.urbanfox.network/api/opendata/tariffs"
 
-    supported_data_types = [DataType.STATIC, DataType.DYNAMIC]
+    supported_data_types = [DataType.STATIC, DataType.DYNAMIC, DataType.PRICING]
     id = "urban_fox_uk"
     license_attribution = "Urban Fox Networks (UK) Ltd."
     # https://urbanfox.network/public-charge-point-regulations-data-access/
@@ -741,7 +811,7 @@ class UrbanFoxUkOcpiDataSource(BaseOcpiDataSource):
 
 class LithuaniaOcpiDataSource(BaseOcpiDataSource):
     id = "lithuania"
-    supported_data_types = [DataType.STATIC, DataType.DYNAMIC]
+    supported_data_types = [DataType.STATIC, DataType.DYNAMIC, DataType.PRICING]
     locations_url = "https://ev.vialietuva.lt/ocpi/2.3.0/locations"
     tariffs_url = "https://ev.vialietuva.lt/ocpi/2.3.0/tariffs"
     license_attribution = "Via Lietuva, CC-BY 4.0"

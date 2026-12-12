@@ -74,6 +74,17 @@ class Tariff(models.Model):
 
 
 class PriceComponent(models.Model):
+    """
+    A single price component of a tariff.
+
+    To find the price that applies at a given moment of a charging session, evaluate the
+    components of a tariff in ascending ``order``. For each type, the first component whose
+    restrictions all match is the one that applies (this mirrors the OCPI tariff semantics).
+    """
+
+    class Meta:
+        ordering = ["order", "pk"]
+
     class PriceComponentType(models.TextChoices):
         ENERGY = "ENERGY", "Energy (per kWh)"
         FLAT = "FLAT", "Flat fee (per session)"
@@ -84,6 +95,13 @@ class PriceComponent(models.Model):
         Tariff, on_delete=models.CASCADE, related_name="price_components"
     )
     type = models.CharField(max_length=20, choices=PriceComponentType)
+    order = models.PositiveSmallIntegerField(
+        default=0,
+        help_text=(
+            "Evaluation order within the tariff. For each type, the first component "
+            "(lowest order) whose restrictions match applies."
+        ),
+    )
     price = models.DecimalField(
         max_digits=14,
         decimal_places=8,
@@ -138,6 +156,28 @@ class PriceComponent(models.Model):
         help_text="End time of day this component applies (exclusive).",
     )
 
+    date_start = models.DateField(
+        null=True,
+        blank=True,
+        help_text="First date this component applies (inclusive).",
+    )
+    date_end = models.DateField(
+        null=True,
+        blank=True,
+        help_text="Date from which this component no longer applies (exclusive).",
+    )
+
+    min_energy = models.FloatField(
+        null=True,
+        blank=True,
+        help_text="Minimum energy charged in the session (Wh) for this component to apply.",
+    )
+    max_energy = models.FloatField(
+        null=True,
+        blank=True,
+        help_text="Maximum energy charged in the session (Wh) for this component to apply.",
+    )
+
     min_power = models.FloatField(
         null=True,
         blank=True,
@@ -180,6 +220,12 @@ class PriceComponent(models.Model):
         parts = [f"{gross} {currency}{unit}"]
         if self.min_duration:
             parts.append(f"after {self.min_duration // 60} min")
+        if self.time_start or self.time_end:
+            start = self.time_start.strftime("%H:%M") if self.time_start else ""
+            end = self.time_end.strftime("%H:%M") if self.time_end else ""
+            parts.append(f"{start}–{end}")
+        if self.date_start or self.date_end:
+            parts.append(f"[{self.date_start or ''}–{self.date_end or ''})")
         return " ".join(parts)
 
 
