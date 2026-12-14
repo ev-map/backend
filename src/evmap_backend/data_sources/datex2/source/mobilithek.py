@@ -1001,3 +1001,13 @@ class Datex2MobilithekEvryRealtimeDataSource(BaseMobilithekDatex2DataSource):
     static_data_source = "mobilithek_evry"
     license_attribution = "Evry Operations GmbH"
     # https://mobilithek.info/offers/1063140578501058560
+
+
+class Datex2MobilithekStadtwerkeLeipzigDataSource(BaseMobilithekDatex2DataSource):
+    id = "mobilithek_stadtwerke_leipzig"
+    subscription_id = os.environ.get(
+        "MOBILITHEK_STADTWERKE_LEIPZIG_STATIC_SUBSCRIPTION_ID"
+    )
+    parser = Datex2JsonParser()
+    license_attribution = "Stadtwerke Leipzig GmbH, CC-0"
+    # https://mobilithek.info/offers/1062540303780454400

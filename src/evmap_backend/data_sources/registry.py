@@ -105,6 +105,7 @@ from evmap_backend.data_sources.datex2.source.mobilithek import (
     Datex2MobilithekSolarBewegtRealtimeDataSource,
     Datex2MobilithekSonnenstromSaarpfalzDataSource,
     Datex2MobilithekSonnenstromSaarpfalzRealtimeDataSource,
+    Datex2MobilithekStadtwerkeLeipzigDataSource,
     Datex2MobilithekTaubertConsultingDataSource,
     Datex2MobilithekTaubertConsultingRealtimeDataSource,
     Datex2MobilithekTeslaDataSource,
@@ -302,6 +303,7 @@ DATA_SOURCE_CLASSES: list[type[DataSource]] = [
     Datex2MobilithekSmartopsRealtimeDataSource,
     Datex2MobilithekEvryDataSource,
     Datex2MobilithekEvryRealtimeDataSource,
+    Datex2MobilithekStadtwerkeLeipzigDataSource,
     # Luxembourg
     Datex2LuxembourgEcoMovementDataSource,
     # Netherlands

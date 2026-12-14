@@ -151,6 +151,7 @@ def parse_energy_infrastructure_site(
 
     refill_points = []
 
+    station_names = []
     for station in elem["energyInfrastructureStation"]:
         station_refill_points = [
             parse_refill_point(
@@ -162,6 +163,8 @@ def parse_energy_infrastructure_site(
             )
             for refill_point in station.get("refillPoint", [])
         ]
+        if "name" in station:
+            station_names.append(parse_multilingual_string(station["name"]))
 
         if station_as_chargepoint:
             # In some sources, EVSEs are incorrectly mapped as energyInfrastructureStation
@@ -193,9 +196,15 @@ def parse_energy_infrastructure_site(
     )
     coordinates = parse_point_coordinates(coordinates)
 
+    if "name" in elem:
+        name = parse_multilingual_string(elem["name"])
+    elif station_names:
+        name = station_names[0]
+    else:
+        name = None
     return Datex2EnergyInfrastructureSite(
         id=elem["idG"],
-        name=parse_multilingual_string(elem["name"]) if "name" in elem else None,
+        name=name,
         description=(
             parse_multilingual_string(elem["description"])
             if "description" in elem
