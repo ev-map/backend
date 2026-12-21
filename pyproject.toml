@@ -7,27 +7,27 @@ name = "evmap-backend"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
-    "Django==6.0.*",
-    "aiohttp==3.13.*",
-    "requests==2.33.*",
-    "opening-hours-py==1.1.*",
-    "django-countries==8.2.*",
-    "django-ninja==1.5.*",
+    "Django==6.1.*",
+    "aiohttp==3.14.*",
+    "requests==2.34.*",
+    "opening-hours-py==2.1.*",
+    "django-countries==9.1.*",
+    "django-ninja>=1.5.4,<2",
     "django-cte==5.0.*",
     "python-dotenv==1.2.*",
     "psycopg[c,pool] @ git+https://github.com/ev-map/psycopg.git@speed-up-split-query#subdirectory=psycopg",
     "psycopg-c @ git+https://github.com/ev-map/psycopg.git@speed-up-split-query#subdirectory=psycopg_c",
     "psycopg-pool @ git+https://github.com/ev-map/psycopg.git@speed-up-split-query#subdirectory=psycopg_pool",
-    "django-solo==2.5.*",
-    "paho-mqtt==2.1.*",
+    "django-solo==2.8.*",
+    "paho-mqtt==2.2.*",
     "python-dateutil",
     "pytz",
     "tqdm",
     "defusedxml",
     "cryptography",
     "django-pgbulk==3.3.*",
-    "dalf==0.7.1",
-    "celery[redis]==5.6.*",
+    "dalf==0.7.2",
+    "celery[redis]==5.7.*",
     "uvicorn[standard]",
     "openpyxl==3.1.*",
 ]
@@ -36,8 +36,8 @@ dependencies = [
 dev = [
     "pre-commit",
     "pytest==9.0.*",
-    "pytest-django==4.11.*",
-    "django-silk==5.5.*"
+    "pytest-django==4.14.*",
+    "django-silk==5.6.*"
 ]
 
 [tool.pytest.ini_options]
