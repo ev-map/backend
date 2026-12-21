@@ -1011,3 +1011,17 @@ class Datex2MobilithekStadtwerkeLeipzigDataSource(BaseMobilithekDatex2DataSource
     parser = Datex2JsonParser()
     license_attribution = "Stadtwerke Leipzig GmbH, CC-0"
     # https://mobilithek.info/offers/1062540303780454400
+
+
+class Datex2MobilithekStadtwerkeLeipzigRealtimeDataSource(
+    BaseMobilithekDatex2DataSource
+):
+    id = "mobilithek_stadtwerke_leipzig_realtime"
+    subscription_id = os.environ.get(
+        "MOBILITHEK_STADTWERKE_LEIPZIG_STATIC_SUBSCRIPTION_ID"
+    )
+    parser = Datex2JsonParser()
+    supported_data_types = [DataType.DYNAMIC]
+    static_data_source = "mobilithek_stadtwerke_leipzig"
+    license_attribution = "Stadtwerke Leipzig GmbH, CC-0"
+    # https://mobilithek.info/offers/1070815262281723904
